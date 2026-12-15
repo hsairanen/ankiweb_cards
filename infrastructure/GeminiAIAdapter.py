@@ -4,7 +4,9 @@ from typing import TypeVar, Type
 
 from ..application.credentials.CredentialType import CredentialType
 from ..application.port import CredentialRepository
-from ..application.exceptions.ai_exceptions import AIQuotaExceededError, AIServiceError, MissingApiKeyError
+from ..application.exceptions.ai_exceptions import (
+    AIAccessError, AIQuotaExceededError, AIServiceError, MissingApiKeyError,
+)
 from ..application.dto.AIModel import AIModel
 
 T = TypeVar("T")
@@ -51,12 +53,16 @@ class GeminiPromptAdapter:
         try:
             client = genai.Client(api_key=api_key)
             models = client.models.list()
-            return [AIModel(id=model.name, display_name=model.display_name) for model in models
-                    if "generateContent" in model.supported_actions]
+            return [
+                AIModel(id=model.name, display_name=model.display_name or model.name)
+                for model in models
+                if model.name and "generateContent" in (model.supported_actions or ())
+            ]
         except Exception as e:
-            if "Quota exceeded" in str(e):
+            code = getattr(e, "code", None)
+            if code in (401, 403) or "API_KEY_INVALID" in str(e):
+                raise AIAccessError() from e
+            if code == 429 or "Quota exceeded" in str(e):
                 raise AIQuotaExceededError() from e
 
             raise AIServiceError() from e
-
-        

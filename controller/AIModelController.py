@@ -6,5 +6,5 @@ class AIModelController:
         self.ai_service = ai_service
 
     def get_available_models(self) -> list[AIModel]:
-        return self.ai_service.get_available_models()
+        return self.ai_service.get_available_models()      
     

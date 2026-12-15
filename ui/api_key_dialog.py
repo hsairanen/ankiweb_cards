@@ -22,7 +22,6 @@ class ApiKeyDialog(QDialog):
 
         # API key input
         self.api_key_input = QLineEdit()
-        #self.api_key_input.setPlaceholderText("Enter Google Gemini API key...")
         
         # Hide the API key characters
         self.api_key_input.setEchoMode(QLineEdit.EchoMode.Password)
@@ -32,7 +31,6 @@ class ApiKeyDialog(QDialog):
         layout.addWidget(QLabel("Enter your image bank Pexels API key:"))
 
         self.image_bank_api_key_input = QLineEdit()
-        #self.image_bank_api_key_input.setPlaceholderText("Enter image bank API key...")
         self.image_bank_api_key_input.setEchoMode(QLineEdit.EchoMode.Password)
 
         layout.addWidget(self.image_bank_api_key_input)
@@ -46,6 +44,16 @@ class ApiKeyDialog(QDialog):
         buttons.rejected.connect(self.reject)
 
         layout.addWidget(buttons)
+
+    def set_key_status(self, gemini: bool | None, pexels: bool | None) -> None:
+        for field, saved in ((self.api_key_input, gemini),
+                             (self.image_bank_api_key_input, pexels)):
+            if saved is None:
+                field.setPlaceholderText("Could not read credential store")
+            elif saved:
+                field.setPlaceholderText("Saved – leave blank to keep current key")
+            else:
+                field.setPlaceholderText("No key saved")
 
     def get_api_key(self) -> str:
         return self.api_key_input.text().strip()

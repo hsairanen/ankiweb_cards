@@ -10,12 +10,20 @@ from aqt.qt import (
 )
 from ..controller.request.CreateCardRequest import CreateCardRequest
 from ..controller.request.SaveApiKeyRequest import SaveApiKeyRequest
-from ..controller.CardController import CardController
+from ..controller.cardController import CardController
 from ..controller.CredentialController import CredentialController
 from ..controller.AIModelController import AIModelController
 from ..application.credentials.CredentialType import CredentialType
 
 from .api_key_dialog import ApiKeyDialog
+from ..application.exceptions.credential_exceptions import CredentialStoreError
+
+from ..application.exceptions.ai_exceptions import (
+    AIAccessError,
+    MissingApiKeyError,
+    AIServiceError,
+    AIQuotaExceededError,
+)
 
 # This class represents the card tab in the Anki interface. It contains a text input for the user to enter a word and a button to generate cards based on that word.
 class CardTab(QWidget):
@@ -34,6 +42,22 @@ class CardTab(QWidget):
         layout.setContentsMargins(16, 16, 16, 16)
         layout.setSpacing(16)
         
+        # ------- WELCOME SECTION -------
+
+        self.welcome_label = QLabel(
+            "<h2>Welcome to Anki Vocabulary Cards!</h2>"
+            "<p>Generate vocabulary flashcards with AI.</p>"
+            "<p>To get started, enter your "
+            "<b>Google Gemini API key</b>.</p>"
+            "<p>Optionally, add a Pexels API key "
+            "to include images in your cards.</p>"
+        )
+
+        self.welcome_label.setWordWrap(True)
+        self.welcome_label.setVisible(False)
+
+        layout.addWidget(self.welcome_label)
+
         # ------- MANAGE API KEYS SECTION -------
         
         # Create API button, connect the button click and add the button to the layout
@@ -48,14 +72,8 @@ class CardTab(QWidget):
         
         model_layout.addWidget(QLabel("Available AI models:"))
         self.model_dropdown = QComboBox()
-        self.model_dropdown.addItem("Loading models...")
-        self.model_dropdown.setEnabled(False)
         model_layout.addWidget(self.model_dropdown)
 
-        self.model_status_label = QLabel("")
-        self.model_status_label.setStyleSheet("color: gray;")
-        model_layout.addWidget(self.model_status_label)
-        
         layout.addLayout(model_layout)
         
         # ------- CARD GENERATION SECTION -------
@@ -99,6 +117,7 @@ class CardTab(QWidget):
         # and add it to the layout
         self.error_label = QLabel("")
         self.error_label.setStyleSheet("color: red;")
+        self.error_label.setWordWrap(True)
         self.error_label.setVisible(False)
         layout.addWidget(self.error_label)
         
@@ -106,6 +125,7 @@ class CardTab(QWidget):
         # and add it to the layout
         self.result_label = QLabel("")
         self.result_label.setStyleSheet("color: green;")
+        self.result_label.setWordWrap(True)
         self.result_label.setVisible(False)
         layout.addWidget(self.result_label)
 
@@ -121,8 +141,43 @@ class CardTab(QWidget):
         
         self._load_models()
 
+    def _set_generation_enabled(self, enabled: bool) -> None:
+        self.model_dropdown.setEnabled(enabled)
+        self.deck_dropdown.setEnabled(enabled)
+        self.word_input.setEnabled(enabled)
+        self.generate_button.setEnabled(enabled)
+
+    def _show_welcome_state(self) -> None:
+        self.welcome_label.setVisible(True)
+
+        self.api_button.setText("Set up API key")
+
+        self.model_dropdown.clear()
+        self.model_dropdown.addItem("API key required")
+
+        self.error_label.setVisible(False)
+        self.result_label.setVisible(False)
+
+        self._set_generation_enabled(False)
+
+    def _show_model_error(self, message: str) -> None:
+        self.welcome_label.setVisible(False)
+
+        self.api_button.setText("Manage API Keys")
+
+        self.model_dropdown.clear()
+        self.model_dropdown.addItem("Models unavailable")
+
+        self.result_label.setVisible(False)
+
+        self.error_label.setText(message)
+        self.error_label.setVisible(True)
+
+        self._set_generation_enabled(False)
+
     def _handle_generate_clicked(self) -> None:
         
+        self.result_label.setVisible(False)
         selected_deck = self.deck_dropdown.currentText()
         request = CreateCardRequest(
             deck_name=selected_deck,
@@ -130,7 +185,27 @@ class CardTab(QWidget):
             model_id=self.model_dropdown.currentData()
         )
         
-        result = self.card_controller.on_generate_clicked(request)
+        self._set_generation_enabled(False)
+        self.api_button.setEnabled(False)
+        self.generate_button.setText("Generating...")
+        self.error_label.setVisible(False)
+
+        mw.taskman.run_in_background(
+            lambda: self.card_controller.on_generate_clicked(request),
+            self._on_generation_finished,
+        )
+
+    def _on_generation_finished(self, future) -> None:
+        self._set_generation_enabled(True)
+        self.api_button.setEnabled(True)
+        self.generate_button.setText("Generate")
+
+        try:
+            result = future.result()
+        except CredentialStoreError as exc:
+            self.error_label.setText(str(exc))
+            self.error_label.setVisible(True)
+            return
         
         if not result.success:
             self.error_label.setText(result.error)
@@ -149,29 +224,94 @@ class CardTab(QWidget):
     def _handle_api_clicked(self) -> None:
         dialog = ApiKeyDialog(self)
 
-        if dialog.exec() == QDialog.DialogCode.Accepted:
-            gemini_api_key = dialog.get_api_key()
-            if gemini_api_key:
-                self.credential_controller.on_save_clicked(
-                    SaveApiKeyRequest(
-                        credential_type=CredentialType.GEMINI,
-                        api_key=gemini_api_key,
-                    )
-                )
+        def saved(provider: CredentialType) -> bool | None:
+            try:
+                return self.credential_controller.has_api_key(provider)
+            except CredentialStoreError:
+                return None
 
-            image_bank_api_key = dialog.get_image_bank_api_key()
-            if image_bank_api_key:
-                self.credential_controller.on_save_clicked(
-                    SaveApiKeyRequest(
-                        credential_type=CredentialType.PEXELS,
-                        api_key=image_bank_api_key,
-                    )
-                )
+        dialog.set_key_status(saved(CredentialType.GEMINI), saved(CredentialType.PEXELS))
+        if dialog.exec() != QDialog.DialogCode.Accepted:
+            return
 
-            self._load_models()
-    
-    def _load_models(self) -> None:
-        models = self.ai_model_controller.get_available_models()
+        failures = []
+        for provider, key in (
+            (CredentialType.GEMINI, dialog.get_api_key()),
+            (CredentialType.PEXELS, dialog.get_image_bank_api_key()),
+        ):
+            if key:
+                try:
+                    self.credential_controller.on_save_clicked(
+                        SaveApiKeyRequest(credential_type=provider, api_key=key)
+                    )
+                except CredentialStoreError as exc:
+                    failures.append(str(exc))
+
+        self._load_models(failures)
+
+    def _load_models(self, failures=()) -> None:
+        self._set_generation_enabled(False)
+        self.api_button.setEnabled(False)
+        self.model_dropdown.clear()
+        self.model_dropdown.addItem("Loading models...")
+        self.error_label.setVisible(False)
+        self.result_label.setVisible(False)
+
+        mw.taskman.run_in_background(
+            self.ai_model_controller.get_available_models,
+            lambda future: self._on_models_loaded(future, failures),
+            uses_collection=False,
+        )
+
+    def _on_models_loaded(self, future, failures) -> None:
+        self.api_button.setEnabled(True)
+        self._apply_model_result(future)
+        if failures:
+            if not self.error_label.isHidden():
+                failures.append(self.error_label.text())
+            self.error_label.setText(" ".join(failures))
+            self.error_label.setVisible(True)
+
+    def _apply_model_result(self, future) -> None:
+        try:
+            models = future.result()
+
+        except CredentialStoreError as exc:
+            self._show_model_error(str(exc))
+            return
+
+        except MissingApiKeyError:
+            self._show_welcome_state()
+            return
+
+        except AIQuotaExceededError:
+            self._show_model_error(
+                "Your Gemini API quota has been exceeded. "
+                "Please try again later."
+            )
+            return
+
+        except AIAccessError:
+            self._show_model_error(
+                "Gemini key found, but access was denied. Check the key and its API permissions."
+            )
+            return
+
+        except AIServiceError:
+            self._show_model_error(
+                "Gemini key found. Unable to load models. Check your connection and try again."
+            )
+            return
+
+        if not models:
+            self._show_model_error(
+                "No compatible Gemini models are available."
+            )
+            return
+
+        # Models loaded successfully
+        self.welcome_label.setVisible(False)
+        self.api_button.setText("Manage API Keys")
 
         self.model_dropdown.clear()
 
@@ -181,4 +321,4 @@ class CardTab(QWidget):
                 model.id,
             )
 
-        self.model_dropdown.setEnabled(True)
+        self._set_generation_enabled(True)

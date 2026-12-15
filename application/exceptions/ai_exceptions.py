@@ -4,5 +4,8 @@ class AIServiceError(Exception):
 class AIQuotaExceededError(AIServiceError):
     pass
 
+class AIAccessError(AIServiceError):
+    pass
+
 class MissingApiKeyError(Exception):
     pass

@@ -10,7 +10,7 @@ from .application.config import load_addon_config
 from .application.services.AIService import AIService
 from .application.services.ImageService import ImageService
 from .application.services.CardService import CardService
-from .controller.CardController import CardController
+from .controller.cardController import CardController
 from .infrastructure.AnkiCollectionAdapter import AnkiCollectionAdapter
 from .infrastructure.GeminiAIAdapter import GeminiPromptAdapter
 from .infrastructure.PexelImageAdapter import PexelImageAdapter
