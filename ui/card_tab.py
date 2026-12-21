@@ -17,6 +17,8 @@ from ..application.credentials.CredentialType import CredentialType
 
 from .api_key_dialog import ApiKeyDialog
 from ..application.exceptions.credential_exceptions import CredentialStoreError
+from ..application.exceptions.settings_exceptions import ImageProviderSettingsError
+from ..application.services.ImageProviderService import ImageProviderService
 
 from ..application.exceptions.ai_exceptions import (
     AIAccessError,
@@ -214,10 +216,13 @@ class CardTab(QWidget):
 
         self.error_label.setVisible(False)
 
-        self.result_label.setText(
+        message = (
             f"A card generated successfully for "
             f"the word '{result.card.word_trans}'!"
         )
+        if result.image_message:
+            message = f"{message} {result.image_message}"
+        self.result_label.setText(message)
         self.result_label.setVisible(True)
         
 
@@ -230,14 +235,25 @@ class CardTab(QWidget):
             except CredentialStoreError:
                 return None
 
-        dialog.set_key_status(saved(CredentialType.GEMINI), saved(CredentialType.PEXELS))
+        gemini = saved(CredentialType.GEMINI)
+        pixabay = saved(CredentialType.PIXABAY)
+        pexels = saved(CredentialType.PEXELS)
+        dialog.set_key_status(gemini, pixabay, pexels)
+        try:
+            provider = self.credential_controller.get_image_provider(pixabay, pexels)
+        except ImageProviderSettingsError as exc:
+            self.error_label.setText(str(exc))
+            self.error_label.setVisible(True)
+            provider = ImageProviderService.default_provider(pixabay, pexels)
+        dialog.set_image_provider(provider)
         if dialog.exec() != QDialog.DialogCode.Accepted:
             return
 
         failures = []
         for provider, key in (
             (CredentialType.GEMINI, dialog.get_api_key()),
-            (CredentialType.PEXELS, dialog.get_image_bank_api_key()),
+            (CredentialType.PIXABAY, dialog.get_pixabay_api_key()),
+            (CredentialType.PEXELS, dialog.get_pexels_api_key()),
         ):
             if key:
                 try:
@@ -246,6 +262,11 @@ class CardTab(QWidget):
                     )
                 except CredentialStoreError as exc:
                     failures.append(str(exc))
+
+        try:
+            self.credential_controller.save_image_provider(dialog.get_image_provider())
+        except ImageProviderSettingsError as exc:
+            failures.append(str(exc))
 
         self._load_models(failures)
 

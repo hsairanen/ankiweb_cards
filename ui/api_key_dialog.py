@@ -5,11 +5,15 @@ from aqt.qt import (
     QVBoxLayout,
     QLabel,
     QDialogButtonBox,
+    QHBoxLayout,
+    QRadioButton,
+    QButtonGroup,
 )
+from ..application.dto.ImageProvider import ImageProvider
 
 # This class represents a dialog window that prompts the user to enter API keys.
 class ApiKeyDialog(QDialog):
-    def __init__(self, parent: QWidget | None = None):
+    def __init__(self, parent: QWidget | None = None) -> None:
         super().__init__(parent)
         
         self.setWindowTitle("API Keys")
@@ -18,7 +22,8 @@ class ApiKeyDialog(QDialog):
         layout = QVBoxLayout(self)
 
         # Label
-        layout.addWidget(QLabel("Enter your Google Gemini API key:"))
+        layout.addWidget(QLabel("<h3>AI API Keys</h3>"))
+        layout.addWidget(QLabel("Google Gemini"))
 
         # API key input
         self.api_key_input = QLineEdit()
@@ -28,12 +33,16 @@ class ApiKeyDialog(QDialog):
 
         layout.addWidget(self.api_key_input)
 
-        layout.addWidget(QLabel("Enter your image bank Pexels API key:"))
-
-        self.image_bank_api_key_input = QLineEdit()
-        self.image_bank_api_key_input.setEchoMode(QLineEdit.EchoMode.Password)
-
-        layout.addWidget(self.image_bank_api_key_input)
+        layout.addWidget(QLabel("<h3>Image bank API keys</h3>"))
+        self.provider_buttons = QButtonGroup(self)
+        self.provider_buttons.setExclusive(True)
+        self.pixabay_radio, self.pixabay_api_key_input = self._add_image_provider(
+            layout, "Pixabay"
+        )
+        self.pexels_radio, self.pexels_api_key_input = self._add_image_provider(
+            layout, "Pexels"
+        )
+        self.pixabay_radio.setChecked(True)
 
         buttons = QDialogButtonBox(
             QDialogButtonBox.StandardButton.Save
@@ -45,9 +54,30 @@ class ApiKeyDialog(QDialog):
 
         layout.addWidget(buttons)
 
-    def set_key_status(self, gemini: bool | None, pexels: bool | None) -> None:
+    def _add_image_provider(
+        self, layout: QVBoxLayout, label: str
+    ) -> tuple[QRadioButton, QLineEdit]:
+        field_layout = QVBoxLayout()
+        field_layout.setSpacing(4)
+        field_layout.addWidget(QLabel(label))
+        row = QHBoxLayout()
+        radio = QRadioButton()
+        radio.setAccessibleName(f"Use {label.removesuffix(' API key')}")
+        self.provider_buttons.addButton(radio)
+        field = QLineEdit()
+        field.setEchoMode(QLineEdit.EchoMode.Password)
+        row.addWidget(radio)
+        row.addWidget(field)
+        field_layout.addLayout(row)
+        layout.addLayout(field_layout)
+        return radio, field
+
+    def set_key_status(
+        self, gemini: bool | None, pixabay: bool | None, pexels: bool | None
+    ) -> None:
         for field, saved in ((self.api_key_input, gemini),
-                             (self.image_bank_api_key_input, pexels)):
+                             (self.pixabay_api_key_input, pixabay),
+                             (self.pexels_api_key_input, pexels)):
             if saved is None:
                 field.setPlaceholderText("Could not read credential store")
             elif saved:
@@ -58,5 +88,19 @@ class ApiKeyDialog(QDialog):
     def get_api_key(self) -> str:
         return self.api_key_input.text().strip()
 
-    def get_image_bank_api_key(self) -> str:
-        return self.image_bank_api_key_input.text().strip()
+    def get_pixabay_api_key(self) -> str:
+        return self.pixabay_api_key_input.text().strip()
+
+    def get_pexels_api_key(self) -> str:
+        return self.pexels_api_key_input.text().strip()
+
+    def set_image_provider(self, provider: ImageProvider) -> None:
+        if provider == ImageProvider.PEXELS:
+            self.pexels_radio.setChecked(True)
+        else:
+            self.pixabay_radio.setChecked(True)
+
+    def get_image_provider(self) -> ImageProvider:
+        if self.pexels_radio.isChecked():
+            return ImageProvider.PEXELS
+        return ImageProvider.PIXABAY

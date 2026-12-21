@@ -11,11 +11,10 @@ class CardController:
     # to create cards based on that word.        
     def on_generate_clicked(self, request: CreateCardRequest) -> VocabResult:
 
-        if not request.word.replace(" ", "").isalpha():
+        if not any(character.isalpha() for character in request.word):
             return VocabResult(
                 success=False,
-                error="Please enter a word containing only letters and spaces."
+                error="Please enter a word containing at least one letter."
             )
 
         return self.card_service.process_word(request)
-    

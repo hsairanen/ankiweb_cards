@@ -8,8 +8,10 @@ from ..exceptions.ai_exceptions import (
     MissingApiKeyError
 )
 from ..exceptions.image_exceptions import (
-    ImageServiceError
+    ImageFailureReason,
+    ImageServiceError,
 )
+from ..exceptions.credential_exceptions import CredentialStoreError
 
 from ..dto.AnkiCardCommand import AnkiCardCommand
 from ..port.CardRepository import CardRepository
@@ -50,10 +52,17 @@ class CardService:
             )
         
         image_data = None
+        image_message = None
         try:
             image_data = self.image_service.fetch_image(card.word_trans)
-        except ImageServiceError:
-            image_data = None
+            if image_data is None:
+                image_message = ImageFailureReason.NO_MATCH.value
+        except ImageServiceError as exc:
+            image_message = exc.reason.value
+        except CredentialStoreError:
+            image_message = ImageFailureReason.CREDENTIAL_STORE.value
+        except Exception:
+            image_message = ImageFailureReason.UNEXPECTED.value
             
         # Create an Anki card using the information returned by the AI service.
         try:
@@ -78,5 +87,6 @@ class CardService:
 
         return VocabResult(
             success=True,
-            card=card
+            card=card,
+            image_message=image_message,
         )

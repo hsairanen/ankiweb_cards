@@ -1,19 +1,24 @@
 from aqt import mw 
+from pathlib import Path
 
 from .ui.card_tab import CardTab
 
 from .controller.CredentialController import CredentialController
 from .application.services.CredentialService import CredentialService
+from .application.services.ImageProviderService import ImageProviderService
 from .infrastructure.CredentialAdapter import CredentialAdapter
 
 from .application.config import load_addon_config
 from .application.services.AIService import AIService
-from .application.services.ImageService import ImageService
+from .application.services.ProviderImageService import ProviderImageService
+from .application.dto.ImageProvider import ImageProvider
 from .application.services.CardService import CardService
 from .controller.cardController import CardController
 from .infrastructure.AnkiCollectionAdapter import AnkiCollectionAdapter
 from .infrastructure.GeminiAIAdapter import GeminiPromptAdapter
 from .infrastructure.PexelImageAdapter import PexelImageAdapter
+from .infrastructure.PixabayImageAdapter import PixabayImageAdapter
+from .infrastructure.PixabaySearchCache import PixabaySearchCache
 
 from .controller.AIModelController import AIModelController
 
@@ -22,7 +27,12 @@ def build_card_tab() -> CardTab:
     
     credential_repository = CredentialAdapter()
     credential_service = CredentialService(credential_repository)
-    credential_controller = CredentialController(credential_service)
+    addon_module = __package__
+    image_provider_service = ImageProviderService(
+        read_config=lambda: mw.addonManager.getConfig(addon_module),
+        write_config=lambda data: mw.addonManager.writeConfig(addon_module, data),
+    )
+    credential_controller = CredentialController(credential_service, image_provider_service)
     
     config = load_addon_config()
     anki_repository = AnkiCollectionAdapter(collection=mw.col, addon_config=config)
@@ -30,8 +40,15 @@ def build_card_tab() -> CardTab:
     gemini_adapter = GeminiPromptAdapter(credential_repository=credential_repository)
     ai_service = AIService(gemini_adapter)
     
-    image_adapter = PexelImageAdapter(credential_repository=credential_repository)
-    image_service = ImageService(image_adapter)
+    cache = PixabaySearchCache(Path(__file__).resolve().parent / "user_files" / "pixabay_search_cache.json")
+    image_service = ProviderImageService(
+        adapters={
+            ImageProvider.PEXELS: PexelImageAdapter(credential_repository),
+            ImageProvider.PIXABAY: PixabayImageAdapter(credential_repository, cache),
+        },
+        provider_service=image_provider_service,
+        credential_repository=credential_repository,
+    )
     
     card_service = CardService(ai_service, image_service, anki_repository)
     card_controller = CardController(card_service)
