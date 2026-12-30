@@ -10,11 +10,13 @@ from pydantic import BaseModel
 from ..application.credentials.CredentialType import CredentialType
 from ..application.port.CredentialRepository import CredentialRepository
 from ..application.exceptions.ai_exceptions import (
-    AIAccessError,
-    AIQuotaExceededError,
     AIServiceError,
-    MissingApiKeyError,
+    AIFailureReason,
 )
+from ..application.exceptions.credential_exceptions import (
+    CredentialStoreError,
+)
+
 from ..application.dto.AIModel import AIModel
 
 T = TypeVar("T", bound=BaseModel)
@@ -29,12 +31,16 @@ class GeminiPromptAdapter:
     def _send_request(
         self, url: str, payload: dict | None = None, timeout: int = 15
     ) -> dict:
-        api_key = self._credential_repository.get_api_key(
-            CredentialType.GEMINI
-        )
+        
+        try:
+            api_key = self._credential_repository.get_api_key(
+                CredentialType.GEMINI
+            )
+        except CredentialStoreError as exc:
+            raise AIServiceError(AIFailureReason.CREDENTIAL_STORE) from exc
 
         if not api_key:
-            raise MissingApiKeyError()
+            raise AIServiceError(AIFailureReason.MISSING_API_KEY)
 
         request = Request(url)
         request.add_unredirected_header("x-goog-api-key", api_key)
@@ -46,19 +52,36 @@ class GeminiPromptAdapter:
             with urlopen(request, timeout=timeout) as response:
                 data = json.load(response)
             if not isinstance(data, dict):
-                raise AIServiceError()
+                raise AIServiceError(AIFailureReason.INVALID_RESPONSE)
             return data
         except HTTPError as exc:
             with exc:
                 if exc.code == 429:
-                    raise AIQuotaExceededError() from exc
-                if exc.code in (401, 403):
-                    raise AIAccessError() from exc
-                if exc.code == 400 and b"API_KEY_INVALID" in exc.read():
-                    raise AIAccessError() from exc
-            raise AIServiceError() from exc
-        except (OSError, HTTPException, ValueError) as exc:
-            raise AIServiceError() from exc
+                    raise AIServiceError(AIFailureReason.REQUEST_LIMIT) from exc
+                if exc.code == 401:
+                    raise AIServiceError(AIFailureReason.INVALID_API_KEY) from exc
+                if exc.code == 403:
+                    raise AIServiceError(AIFailureReason.ACCESS_DENIED) from exc
+                if exc.code == 400:
+                    try:
+                        error_body = exc.read()
+                    except (OSError, HTTPException) as read_error:
+                        raise AIServiceError(
+                            AIFailureReason.CONNECTION_ERROR
+                        ) from read_error
+
+                    if b"API_KEY_INVALID" in error_body:
+                        raise AIServiceError(
+                            AIFailureReason.INVALID_API_KEY
+                        ) from exc
+                if exc.code == 408 or 500 <= exc.code < 600:
+                    raise AIServiceError(AIFailureReason.TEMPORARY_PROBLEM) from exc
+        
+                raise AIServiceError(AIFailureReason.UNEXPECTED) from exc 
+        except ValueError as exc:
+            raise AIServiceError(AIFailureReason.INVALID_RESPONSE) from exc
+        except (OSError, HTTPException) as exc:
+            raise AIServiceError(AIFailureReason.CONNECTION_ERROR) from exc
 
     # Generate vocabulary card
     def run_ai(
@@ -94,9 +117,9 @@ class GeminiPromptAdapter:
 
             return output_schema.model_validate_json(text)
 
-        except (KeyError, IndexError, ValueError, TypeError) as e:
-            raise AIServiceError() from e
-
+        except (KeyError, IndexError, ValueError, TypeError, AttributeError) as exc:
+            raise AIServiceError(AIFailureReason.INVALID_RESPONSE) from exc
+        
     # Fetch available Gemini models
     def get_available_models(self) -> list[AIModel]:
 
@@ -132,5 +155,5 @@ class GeminiPromptAdapter:
 
             return models
 
-        except (KeyError, ValueError, TypeError, AttributeError) as e:
-            raise AIServiceError() from e
+        except (KeyError, ValueError, TypeError, AttributeError) as exc:
+            raise AIServiceError(AIFailureReason.INVALID_RESPONSE) from exc

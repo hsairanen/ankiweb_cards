@@ -3,15 +3,13 @@ from ...controller.request import CreateCardRequest
 from ..dto import AnkiCardCommand
 from ..dto.VocabResult import VocabResult
 from ..exceptions.ai_exceptions import (
+    AIFailureReason,
     AIServiceError,
-    AIQuotaExceededError,
-    MissingApiKeyError
 )
 from ..exceptions.image_exceptions import (
     ImageFailureReason,
     ImageServiceError,
 )
-from ..exceptions.credential_exceptions import CredentialStoreError
 
 from ..dto.AnkiCardCommand import AnkiCardCommand
 from ..port.CardRepository import CardRepository
@@ -35,21 +33,16 @@ class CardService:
         # Get the AI-generated card information for the given word.
         try:
             card = self.ai_service.run_prompt(request.word, request.model_id)
-        except AIQuotaExceededError:
+        except AIServiceError as exc:
             return VocabResult(
                 success=False,
-                error="You have reached today's AI limit."
+                error=exc.reason.value
             )
-        except AIServiceError:
+        except Exception:
             return VocabResult(
-                success=False,
-                error="AI service is currently unavailable. Please try again later."
-            )
-        except MissingApiKeyError:
-            return VocabResult(
-                success=False,
-                error="AI API key is not configured. Please set it up first."
-            )
+                            success=False,
+                            error=AIFailureReason.UNEXPECTED.value
+                        )
         
         image_data = None
         image_message = None
@@ -59,8 +52,6 @@ class CardService:
                 image_message = ImageFailureReason.NO_MATCH.value
         except ImageServiceError as exc:
             image_message = exc.reason.value
-        except CredentialStoreError:
-            image_message = ImageFailureReason.CREDENTIAL_STORE.value
         except Exception:
             image_message = ImageFailureReason.UNEXPECTED.value
             

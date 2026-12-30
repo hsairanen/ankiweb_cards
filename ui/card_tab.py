@@ -21,10 +21,8 @@ from ..application.exceptions.settings_exceptions import ImageProviderSettingsEr
 from ..application.services.ImageProviderService import ImageProviderService
 
 from ..application.exceptions.ai_exceptions import (
-    AIAccessError,
-    MissingApiKeyError,
     AIServiceError,
-    AIQuotaExceededError,
+    AIFailureReason,
 )
 
 # This class represents the card tab in the Anki interface. It contains a text input for the user to enter a word and a button to generate cards based on that word.
@@ -297,37 +295,16 @@ class CardTab(QWidget):
         try:
             models = future.result()
 
-        except CredentialStoreError as exc:
-            self._show_model_error(str(exc))
-            return
+        except AIServiceError as exc:
+            if exc.reason == AIFailureReason.MISSING_API_KEY:
+                self._show_welcome_state()
+                return
 
-        except MissingApiKeyError:
-            self._show_welcome_state()
+            self._show_model_error(exc.reason.value)
             return
-
-        except AIQuotaExceededError:
-            self._show_model_error(
-                "Your Gemini API quota has been exceeded. "
-                "Please try again later."
-            )
-            return
-
-        except AIAccessError:
-            self._show_model_error(
-                "Gemini key found, but access was denied. Check the key and its API permissions."
-            )
-            return
-
-        except AIServiceError:
-            self._show_model_error(
-                "Gemini key found. Unable to load models. Check your connection and try again."
-            )
-            return
-
+        
         if not models:
-            self._show_model_error(
-                "No compatible Gemini models are available."
-            )
+            self._show_model_error("No compatible AI models are available.")
             return
 
         # Models loaded successfully
