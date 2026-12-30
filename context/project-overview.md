@@ -2,7 +2,7 @@
 
 ## Overview
 
-This is an AI-powered Anki add-on that turns a single Spanish word into a ready-to-study flashcard. Using AI and an external image library, the add-on automatically generates an translation, a definition, a natural example sentence, and a relevant image, all directly within Anki. This allows lerners to spend less time creating flashcards and more time studying.
+This is an AI-powered Anki add-on that turns a single word in a selected language into a ready-to-study flashcard. Using AI and an external image library, the add-on automatically generates an English translation, a definition, a natural example sentence, and a relevant image, all directly within Anki. This allows learners to spend less time creating flashcards and more time studying.
 
 ## Goals
 
@@ -18,7 +18,7 @@ This is an AI-powered Anki add-on that turns a single Spanish word into a ready-
 
 ## Core Features
 
-- **AI-powered vocabulary generation** - AI turns a Spanish word into an English translation, a definition in Spanish, and a natural example sentence.
+- **AI-powered vocabulary generation** - AI turns a word in Dutch, Estonian, Finnish, French, German, Italian, Norwegian, Polish, Portuguese, Spanish, or Swedish into an English translation, a definition, and a natural example sentence in the selected language. Spanish is the default, and the last selected language is restored after restart.
 - **Automatic image retrieval** - The add-on finds a relevant photo on the selected Pixabay or Pexels provider and attaches it to the flashcard when available.
 - **Customizable deck and AI model selection** - Learners choose which AI model generates the content and which Anki deck receives the card.
 - **Secure API key management** - The add-on stores AI and image library API keys in Windows Credential Manager.

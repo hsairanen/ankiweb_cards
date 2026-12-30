@@ -27,7 +27,7 @@ The add-on inherits Anki's Qt palette for most of the interface. Only the two in
 
 - Stack the panel controls vertically using `QVBoxLayout`.
 - Use 16 px outer margins and 16 px between sections. Leave 4 px between each form label and its control.
-- Place the welcome message, when visible, above the API key button. Follow it with the model selector, deck selector, word field, status messages, and **Generate** button.
+- Place the welcome message, when visible, above the API key button. Follow it with the model selector, deck selector, language selector, word field, status messages, and **Generate** button.
 - Keep the controls at the top of the panel by placing flexible space below **Generate**.
 
 ## Core UI Components
@@ -41,7 +41,7 @@ The add-on inherits Anki's Qt palette for most of the interface. Only the two in
 
 - When the AI API key is missing, the welcome message explains that AI generates the card and the optional image library key enables images.
 - The API key button reads **Set up API key**. The model selector displays **API key required**.
-- The model selector, deck selector, word field, and **Generate** button remain disabled during setup.
+- The model selector, deck selector, language selector, word field, and **Generate** button remain disabled during setup.
 
 ### API Keys Dialog
 
@@ -65,7 +65,8 @@ The add-on inherits Anki's Qt palette for most of the interface. Only the two in
 
 - **Available AI models:** lists compatible AI models by display name.
 - **Select deck:** lists deck names from the current Anki collection in alphabetical order.
-- **Enter word:** provides a single-line text field with the placeholder **Type a word...**
+- **Select the language you want to learn:** appears immediately above the word field and lists Dutch, Estonian, Finnish, French, German, Italian, Norwegian, Polish, Portuguese, Spanish, and Swedish alphabetically. Spanish is selected on first use; subsequent sessions restore the last selection. Selection changes save immediately. Its enabled state always matches the deck selector, including setup, loading, errors, and generation. Preference failures use the existing inline error label.
+- **Enter a word in the language you want to learn:** provides a single-line text field with the placeholder **Type a word...**
 - The word field allows special characters, numbers, and spaces. Generation requires at least one Unicode letter; otherwise, show **Please enter a word containing at least one letter.** using the existing inline error feedback.
 - **Generate** starts card creation using the selected model, deck, and word.
 

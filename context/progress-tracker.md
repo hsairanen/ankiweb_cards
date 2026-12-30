@@ -2,11 +2,11 @@
 
 ## Current Phase
 
-- Complete — Feature 03: Pixabay Image Search and Storage.
+- Complete — Feature 04: Language support.
 
 ## Current Goal
 
-- Completed `context/feature-specs/03-pixabay-search-and-storage.md` using the saved provider preference, secure Pixabay requests, and a persistent 24-hour search cache.
+- Completed `context/feature-specs/04-language-support.md`: selectable source language, English translations, and restored language preference.
 
 ## Completed
 
@@ -31,12 +31,20 @@
 - [x] Verify Feature 03 acceptance criteria and existing regressions; synchronize context documentation.
 - [x] Added 16 Feature 03 acceptance tests and updated factory routing coverage; `.venv/Scripts/python.exe -B -m unittest discover -s tests -v` passed all 41 tests.
 
+- [x] Add the 11 supported languages and persist selection in Anki configuration, defaulting to Spanish.
+- [x] Carry the source language through the generation request without changing the rest of the AI prompt or English image query.
+- [x] Add the language dropdown above the word field with the deck selector's control states.
+- [x] Verify language support and existing regressions; synchronize context documentation.
+- [x] Add seven Feature 04 acceptance tests covering all languages, exact prompt substitutions, English image queries, settings preservation/restart, control states, unchanged selection after generation, and safe settings failures.
+
 ## In Progress
 
 - None.
 
 ## Next Up
 
+- Optional manual Feature 04 check inside Anki: select a language, generate a card, restart Anki, and confirm the language and generated content. Automated checks use controlled Qt/configuration/provider fakes rather than live Anki or AI calls.
+- Existing regression failures outside Feature 04: image credential-error classification (`test_other_image_providers`) and API key dialog label expectations (`test_dialog_fields_order_masks_exclusivity_and_status`).
 - Optional manual smoke check inside Anki: Save both image keys, change the provider without re-entering keys, reopen the dialog, restart Anki, and verify selection/status restoration and Cancel.
 - Optional manual Feature 03 check inside Anki with live Pixabay/Pexels credentials, restart, and offline media display.
 
@@ -46,6 +54,8 @@
 
 ## Architecture Decisions
 
+- Feature 04 stores `source_language` in Anki add-on configuration when the selection changes, preserving unrelated entries. Missing or unsupported saved values default to Spanish. Settings failures use safe inline feedback; an unreadable preference uses Spanish for the current panel. No language detection or linguistic validation is added.
+
 - Preserve the image adapter's `bytes | None` contract. Application image exceptions describe provider-independent failures; `None` means no matching image.
 - Restrict fallback handling to image retrieval. Anki media and note persistence failures retain their existing behavior.
 - Feature 02 originally stored the image provider for later integration. Feature 03 now uses that selection for generation, with the same credential-based defaults and no automatic provider fallback.
@@ -53,6 +63,9 @@
 - The persistent cache stores only search parameters, the first download URL or an empty result, and the original timestamp. Its expiration never changes Anki media.
 
 ## Session Notes
+
+- Feature 04 verification: `.venv/Scripts/python.exe -B -m unittest discover -s tests -p test_language_support.py -v` passed all seven tests. Full discovery ran 51 tests: 49 passed, including every language-support test; the two existing failures listed above remain. Both were reproduced using the original `HEAD` card-service method in memory, without changing workspace files. `git diff --check` passed.
+- Preserved pre-existing user edits to the word-field label and AI credential error text. No protected files were modified, no dependencies were added, and no live service or collection writes were performed.
 
 - Updated word validation to allow special characters, numbers, and whitespace while requiring at least one Unicode letter before the card service runs. Input is passed through unchanged; rejected input uses the existing inline error feedback.
 - Updated architecture, validation standards, and UI context to reflect the new requirement. Added acceptance checks for punctuation, numbers, accented/non-Latin letters, combining marks, blank input, and prevention of service calls for input without letters.

@@ -6,6 +6,7 @@ from .ui.card_tab import CardTab
 from .controller.CredentialController import CredentialController
 from .application.services.CredentialService import CredentialService
 from .application.services.ImageProviderService import ImageProviderService
+from .application.services.LanguageService import LanguageService
 from .infrastructure.CredentialAdapter import CredentialAdapter
 
 from .application.config import load_addon_config
@@ -33,6 +34,10 @@ def build_card_tab() -> CardTab:
         write_config=lambda data: mw.addonManager.writeConfig(addon_module, data),
     )
     credential_controller = CredentialController(credential_service, image_provider_service)
+    language_service = LanguageService(
+        read_config=lambda: mw.addonManager.getConfig(addon_module),
+        write_config=lambda data: mw.addonManager.writeConfig(addon_module, data),
+    )
     
     config = load_addon_config()
     anki_repository = AnkiCollectionAdapter(collection=mw.col, addon_config=config)
@@ -57,4 +62,5 @@ def build_card_tab() -> CardTab:
     
     return CardTab(card_controller=card_controller,
                    credential_controller=credential_controller,
-                   ai_model_controller=ai_model_controller)
+                   ai_model_controller=ai_model_controller,
+                   language_service=language_service)

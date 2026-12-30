@@ -7,7 +7,7 @@ class AIFailureReason(Enum):
     TEMPORARY_PROBLEM = "A temporary technical problem occurred. Try again later."
     INVALID_RESPONSE = "The AI service returned an invalid response. Please try again."
     ACCESS_DENIED = "Access to the AI service was denied. Check your API permissions."
-    CREDENTIAL_STORE = "The stored AI API key could not be accessed. Check Windows Credential Manager."
+    CREDENTIAL_STORE = "The stored AI API key could not be accessed. Check Credential Manager."
     NO_COMPATIBLE_MODELS = "No compatible AI models are available."
     CONNECTION_ERROR = "Check your internet connection and try again."
     UNEXPECTED = "An unexpected error occurred. Please try again."

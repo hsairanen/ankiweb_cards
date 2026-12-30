@@ -5,3 +5,4 @@ class CreateCardRequest:
     deck_name: str
     word: str
     model_id: str
+    source_language: str = "Spanish"

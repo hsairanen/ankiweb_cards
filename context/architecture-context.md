@@ -1,6 +1,6 @@
 # Architecture Context
 
-The add-on runs inside Anki Desktop on Windows. A dockable Qt panel collects a word, an AI model, and a destination deck. Application services coordinate vocabulary generation, optional image retrieval, and note creation. Anki owns the collection and media. The add-on has no separate server or database.
+The add-on runs inside Anki Desktop on Windows. A dockable Qt panel collects a word, a source language, an AI model, and a destination deck. Application services coordinate vocabulary generation, optional image retrieval, and note creation. Anki owns the collection and media. The add-on has no separate server or database.
 
 ## Stack
 
@@ -53,8 +53,8 @@ The adapters do not inherit from the abstract ports. Two signatures differ from 
 ## Flashcard Generation
 
 1. When the panel opens for the first time or the learner saves API keys, `CardTab` loads compatible models through `AIModelController`. If the AI provider's API key is missing, the panel enters setup mode.
-2. **Generate** creates a `CreateCardRequest` with the word, model ID, and deck name. `CardController` allows any characters and requires at least one Unicode letter before calling the card service.
-3. `CardService` calls `AIService` with the selected model. The current workflow uses Spanish for the original word, definition, and example, and English for the translation.
+2. **Generate** creates a `CreateCardRequest` with the word, source language, model ID, and deck name. `CardController` allows any characters and requires at least one Unicode letter before calling the card service.
+3. `CardService` calls `AIService` with the selected model and source language from `CreateCardRequest`. The original word, definition, and example use that language; the translation remains English. Only the source-language prompt substitutions change.
 4. The AI adapter validates the response against the `VocabCard` schema. Pydantic checks that `word_orig`, `word_trans`, `definition`, and `example` are present and are strings. This check does not assess linguistic accuracy or reject empty strings.
 5. `ImageService` passes the English translation to the image library adapter as the search query. `CardService` assembles an `AnkiCardCommand` with the deck, formatted fields, and optional image.
 6. The collection adapter adds the note and saves the collection. The panel displays the result when the background task finishes.
@@ -68,6 +68,8 @@ The adapters do not inherit from the abstract ports. Two signatures differ from 
 
 ## Storage Model
 
+- **Source language** - `LanguageService` reads and writes `source_language` through configuration functions injected by the factory from Anki's add-on manager. Supported languages are Dutch, Estonian, Finnish, French, German, Italian, Norwegian, Polish, Portuguese, Spanish, and Swedish. Spanish is the default for missing or unsupported values. Selection changes save immediately and verify readback while preserving unrelated settings. Read failures restore Spanish with safe inline feedback; save failures keep the current selection and show safe inline feedback. Language detection and linguistic validation are out of scope.
+
 - **Configuration** - `application/config.py` reads the root `config.json` into an immutable `AddonConfig`. The settings describe the Anki note type and its templates. The learner selects the AI model in the panel.
 - **Image provider preference** - Anki's add-on manager reads and writes `image_provider` (`pixabay` or `pexels`) in the add-on configuration. An absent or invalid value uses the credential-based defaults without writing until Save. Saved preferences override credential status. Exactly one known image key selects its provider; both/neither default to Pixabay. Unknown key status is not treated as a saved key. Saving verifies the value through a fresh configuration read and preserves unrelated entries. API keys never enter this configuration.
 - **Credentials** - `keyring` stores each provider's key under the service `ankiweb_cards`, using its `CredentialType` value as the account name. The credential adapter also checks legacy account names where applicable. Saving verifies that the key can be read back. Provider access is checked separately when making requests.
@@ -76,8 +78,8 @@ The adapters do not inherit from the abstract ports. Two signatures differ from 
 
 | Field | Stored content |
 | --- | --- |
-| `Front` | Optional image followed by the Spanish definition and the English translation in parentheses. |
-| `Back` | Spanish word followed by the example sentence in parentheses. The configured templates use `{{type:Back}}` for the entire field. |
+| `Front` | Optional image followed by the definition in the selected source language and the English translation in parentheses. |
+| `Back` | Source word followed by the example sentence in parentheses. The configured templates use `{{type:Back}}` for the entire field. |
 
 ## Runtime Behavior and Invariants
 

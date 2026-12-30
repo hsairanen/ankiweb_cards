@@ -19,6 +19,12 @@ from .api_key_dialog import ApiKeyDialog
 from ..application.exceptions.credential_exceptions import CredentialStoreError
 from ..application.exceptions.settings_exceptions import ImageProviderSettingsError
 from ..application.services.ImageProviderService import ImageProviderService
+from ..application.exceptions.settings_exceptions import LanguageSettingsError
+from ..application.services.LanguageService import (
+    DEFAULT_LANGUAGE,
+    SUPPORTED_LANGUAGES,
+    LanguageService,
+)
 
 from ..application.exceptions.ai_exceptions import (
     AIServiceError,
@@ -30,12 +36,14 @@ class CardTab(QWidget):
     def __init__(self, 
                  card_controller: CardController | None, 
                  credential_controller: CredentialController,
-                 ai_model_controller: AIModelController):
+                 ai_model_controller: AIModelController,
+                 language_service: LanguageService):
         super().__init__()
     
         self.card_controller = card_controller
         self.credential_controller = credential_controller
         self.ai_model_controller = ai_model_controller
+        self.language_service = language_service
 
         # Creates a vertical layout - places components on top of each other
         layout = QVBoxLayout(self)
@@ -95,6 +103,22 @@ class CardTab(QWidget):
         deck_layout.addWidget(self.deck_dropdown)
         
         layout.addLayout(deck_layout)
+
+        language_layout = QVBoxLayout()
+        language_layout.setSpacing(4)
+        language_layout.addWidget(QLabel("Select the language you want to learn:"))
+        self.language_dropdown = QComboBox()
+        self.language_dropdown.addItems(SUPPORTED_LANGUAGES)
+        language_failures = []
+        try:
+            language = self.language_service.get_language()
+        except LanguageSettingsError as exc:
+            language = DEFAULT_LANGUAGE
+            language_failures.append(str(exc))
+        self.language_dropdown.setCurrentText(language)
+        self.language_dropdown.currentTextChanged.connect(self._handle_language_changed)
+        language_layout.addWidget(self.language_dropdown)
+        layout.addLayout(language_layout)
         
         # --------- WORD ---------------------------------
         
@@ -102,7 +126,7 @@ class CardTab(QWidget):
         word_layout.setSpacing(4)
         
         # Add a label
-        word_layout.addWidget(QLabel("Enter word:"))
+        word_layout.addWidget(QLabel("Enter a word in the language you want to learn:"))
 
         # Create text input and add it to the layout
         self.word_input = QLineEdit()
@@ -139,11 +163,19 @@ class CardTab(QWidget):
         # Push everything upward instead of spreading it over the whole tab
         layout.addStretch()
         
-        self._load_models()
+        self._load_models(language_failures)
+
+    def _handle_language_changed(self, language: str) -> None:
+        try:
+            self.language_service.save_language(language)
+        except LanguageSettingsError as exc:
+            self.error_label.setText(str(exc))
+            self.error_label.setVisible(True)
 
     def _set_generation_enabled(self, enabled: bool) -> None:
         self.model_dropdown.setEnabled(enabled)
         self.deck_dropdown.setEnabled(enabled)
+        self.language_dropdown.setEnabled(enabled)
         self.word_input.setEnabled(enabled)
         self.generate_button.setEnabled(enabled)
 
@@ -182,7 +214,8 @@ class CardTab(QWidget):
         request = CreateCardRequest(
             deck_name=selected_deck,
             word=self.word_input.text(),
-            model_id=self.model_dropdown.currentData()
+            model_id=self.model_dropdown.currentData(),
+            source_language=self.language_dropdown.currentText(),
         )
         
         self._set_generation_enabled(False)
