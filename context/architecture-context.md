@@ -28,7 +28,11 @@ The add-on uses ports and adapters. Services depend on interfaces in `applicatio
 
 ### Ports and adapters
 
-The factory connects one AI provider and two image libraries. Learners select a model from the connected AI provider. Each integration keeps its authentication, API requests, and response parsing in an adapter under `infrastructure/`.
+The dialog builds each group from its provider enum. Every provider value must match a distinct `CredentialType` value. The controller and service receive AI key statuses indexed by `AIProvider`. Unsupported saved selections use the default rules without reassigning credentials.
+
+Feature 05 adds `AIProviderService` and independent Gemini and Groq credential types. The factory injects Anki configuration functions and exposes settings through `CredentialController`. Only the nonsecret `ai_provider` value (`gemini` or `groq`) enters configuration. A valid saved value wins; otherwise the sole known stored key selects its provider, with Gemini for zero or multiple keys. Unknown credential status does not count as a saved key. Settings writes preserve unrelated entries and verify readback; failures use fixed safe messages. Feature 06 uses the persisted selection for model discovery and generation. The existing credential adapter handles both accounts without changes, preserving Gemini legacy lookup.
+
+The factory connects Gemini and Groq through `ProviderAIService`, and two image libraries. Learners select a model from the selected AI provider. Each integration keeps its authentication, API requests, and response parsing in an adapter under `infrastructure/`.
 
 Feature 02 adds independent Pixabay credentials and a saved image provider preference. `ImageProviderService` resolves the saved preference or the credential-based default and persists it through configuration read/write functions injected by the factory from Anki's add-on manager. `CredentialController` exposes these settings alongside key management. Only the nonsecret `image_provider` value is stored in Anki configuration; existing configuration entries are preserved. A failed settings read or save produces a fixed, safe error.
 
@@ -50,9 +54,25 @@ The adapters do not inherit from the abstract ports. Two signatures differ from 
 - `AIService` passes a prompt, model ID, and schema to the AI adapter's `run_ai()` method. The `AIAdapter` declaration omits the model ID.
 - `CardRepository.add_card()` declares an integer return value. The collection adapter returns `None`, and the caller ignores the return value.
 
+### AI provider routing (Feature 06)
+
+The factory connects `AIService` to `ProviderAIService`. [Feature 06](feature-specs/06-groq-support.md) routes both model discovery and vocabulary generation through the selected provider.
+
+- `app_factory.py` maps `AIProvider` to Gemini and Groq adapters sharing the credential repository. It injects the mapping, `AIProviderService`, and the repository into `ProviderAIService`, then passes that router to `AIService`.
+- `AIProviderService` owns preference/default rules. The router resolves them for model discovery and generation, and accepts only models from its latest successful discovery for that provider. A failed discovery clears that state.
+- `AIService` builds the existing language-specific prompt and supplies the shared `VocabCard` schema for both providers.
+- Gemini discovery shows only stable text models in the adapter's structured-output allowlist that Google also lists with `generateContent` support. The list does not establish project quota or permissions.
+- `GroqAIAdapter` uses bearer authentication without forwarding it on redirects, HTTPS, explicit timeouts, and existing safe AI errors. It intersects live active model IDs with a documented strict structured-output text-model allowlist, excluding audio and safety classifiers. Requests derive the schema from `VocabCard` and add `additionalProperties: false`; responses require complete output and local Pydantic validation. Compatibility is based on [Groq's structured output documentation](https://console.groq.com/docs/structured-outputs).
+
+On panel startup and after saving provider settings, `CardTab` clears the previous model list and loads compatible models for the resolved provider. Generation must use a model from that provider. Changing providers requires a fresh model list before generation can resume.
+
+If both AI keys are known absent, `NoAIKeysError` signals the existing welcome screen. If only another provider has a key, the panel shows the selected provider's missing-key error. Failed credential reads leave status unknown; an unreadable selected key produces the credential-store error. Configuration read failures produce the existing unexpected AI error. Failures never trigger a request to another provider.
+
 ## Flashcard Generation
 
-1. When the panel opens for the first time or the learner saves API keys, `CardTab` loads compatible models through `AIModelController`. If the AI provider's API key is missing, the panel enters setup mode.
+The following steps describe the workflow shared by Gemini and Groq.
+
+1. When the panel opens or the learner saves API keys/settings, `CardTab` loads compatible models for the resolved provider through `AIModelController`. Both keys absent enters setup mode; a missing selected key or failed read displays the existing inline error.
 2. **Generate** creates a `CreateCardRequest` with the word, source language, model ID, and deck name. `CardController` allows any characters and requires at least one Unicode letter before calling the card service.
 3. `CardService` calls `AIService` with the selected model and source language from `CreateCardRequest`. The original word, definition, and example use that language; the translation remains English. Only the source-language prompt substitutions change.
 4. The AI adapter validates the response against the `VocabCard` schema. Pydantic checks that `word_orig`, `word_trans`, `definition`, and `example` are present and are strings. This check does not assess linguistic accuracy or reject empty strings.

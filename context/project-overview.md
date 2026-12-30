@@ -22,6 +22,7 @@ This is an AI-powered Anki add-on that turns a single word in a selected languag
 - **Automatic image retrieval** - The add-on finds a relevant photo on the selected Pixabay or Pexels provider and attaches it to the flashcard when available.
 - **Customizable deck and AI model selection** - Learners choose which AI model generates the content and which Anki deck receives the card.
 - **Secure API key management** - The add-on stores AI and image library API keys in Windows Credential Manager.
+- **AI provider preference** - Learners independently store Gemini and Groq keys and save an AI provider selection in the API Keys dialog. Model discovery and card generation use the selected provider without automatic fallback.
 - **Image provider preference** - Learners store Pixabay and Pexels keys independently and select the image provider in the API Keys dialog. Generation uses that preference without switching providers on failure. Pixabay search results are cached locally for 24 hours.
 - **Native integration with Anki** - Learners create and save flashcards directly in Anki without switching apps or importing files.
 

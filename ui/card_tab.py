@@ -15,10 +15,13 @@ from ..controller.CredentialController import CredentialController
 from ..controller.AIModelController import AIModelController
 from ..application.credentials.CredentialType import CredentialType
 
+from ..application.dto.AIProvider import AIProvider
 from .api_key_dialog import ApiKeyDialog
 from ..application.exceptions.credential_exceptions import CredentialStoreError
 from ..application.exceptions.settings_exceptions import ImageProviderSettingsError
 from ..application.services.ImageProviderService import ImageProviderService
+from ..application.exceptions.settings_exceptions import AIProviderSettingsError
+from ..application.services.AIProviderService import AIProviderService
 from ..application.exceptions.settings_exceptions import LanguageSettingsError
 from ..application.services.LanguageService import (
     DEFAULT_LANGUAGE,
@@ -29,6 +32,7 @@ from ..application.services.LanguageService import (
 from ..application.exceptions.ai_exceptions import (
     AIServiceError,
     AIFailureReason,
+    NoAIKeysError,
 )
 
 # This class represents the card tab in the Anki interface. It contains a text input for the user to enter a word and a button to generate cards based on that word.
@@ -266,33 +270,46 @@ class CardTab(QWidget):
             except CredentialStoreError:
                 return None
 
-        gemini = saved(CredentialType.GEMINI)
-        pixabay = saved(CredentialType.PIXABAY)
-        pexels = saved(CredentialType.PEXELS)
-        dialog.set_key_status(gemini, pixabay, pexels)
+        statuses = {credential: saved(credential) for credential in CredentialType}
+        dialog.set_key_status(statuses)
+        ai_statuses = {
+            provider: statuses[CredentialType(provider.value)] for provider in AIProvider
+        }
+        read_failures = []
+        try:
+            ai_provider = self.credential_controller.get_ai_provider(ai_statuses)
+        except AIProviderSettingsError as exc:
+            read_failures.append(str(exc))
+            ai_provider = AIProviderService.default_provider(ai_statuses)
+        dialog.set_provider(ai_provider)
+
+        pixabay = statuses[CredentialType.PIXABAY]
+        pexels = statuses[CredentialType.PEXELS]
         try:
             provider = self.credential_controller.get_image_provider(pixabay, pexels)
         except ImageProviderSettingsError as exc:
-            self.error_label.setText(str(exc))
-            self.error_label.setVisible(True)
+            read_failures.append(str(exc))
             provider = ImageProviderService.default_provider(pixabay, pexels)
-        dialog.set_image_provider(provider)
+        dialog.set_provider(provider)
+        if read_failures:
+            self.error_label.setText(" ".join(read_failures))
+            self.error_label.setVisible(True)
         if dialog.exec() != QDialog.DialogCode.Accepted:
             return
 
         failures = []
-        for provider, key in (
-            (CredentialType.GEMINI, dialog.get_api_key()),
-            (CredentialType.PIXABAY, dialog.get_pixabay_api_key()),
-            (CredentialType.PEXELS, dialog.get_pexels_api_key()),
-        ):
-            if key:
-                try:
-                    self.credential_controller.on_save_clicked(
-                        SaveApiKeyRequest(credential_type=provider, api_key=key)
-                    )
-                except CredentialStoreError as exc:
-                    failures.append(str(exc))
+        for credential, key in dialog.get_api_keys().items():
+            try:
+                self.credential_controller.on_save_clicked(
+                    SaveApiKeyRequest(credential_type=credential, api_key=key)
+                )
+            except CredentialStoreError as exc:
+                failures.append(str(exc))
+
+        try:
+            self.credential_controller.save_ai_provider(dialog.get_ai_provider())
+        except AIProviderSettingsError as exc:
+            failures.append(str(exc))
 
         try:
             self.credential_controller.save_image_provider(dialog.get_image_provider())
@@ -329,7 +346,7 @@ class CardTab(QWidget):
             models = future.result()
 
         except AIServiceError as exc:
-            if exc.reason == AIFailureReason.MISSING_API_KEY:
+            if isinstance(exc, NoAIKeysError):
                 self._show_welcome_state()
                 return
 

@@ -83,7 +83,7 @@ class ImageProviderSettingsTests(unittest.TestCase):
     def test_real_credential_adapter_keeps_provider_accounts_independent(self):
         store = {("ankiweb_cards", "pexels"): "existing-pexels"}
         adapter = credential_module.CredentialAdapter()
-        controller = CredentialController(CredentialService(adapter), self.service)
+        controller = CredentialController(CredentialService(adapter), self.service, Mock())
         Request = load("controller.request.SaveApiKeyRequest").SaveApiKeyRequest
         with patch.object(credential_module.keyring, "get_password", side_effect=lambda service, account: store.get((service, account))), patch.object(
             credential_module.keyring, "set_password", side_effect=lambda service, account, key: store.update({(service, account): key})
@@ -193,26 +193,25 @@ class ImageProviderDialogTests(unittest.TestCase):
         self.qt.QLabel.reset_mock()
         dialog = self.dialog_module.ApiKeyDialog()
         self.assertEqual([call.args[0] for call in self.qt.QLabel.call_args_list], [
-            "Enter your Google Gemini API key:", "<h3>Image bank API keys</h3>",
-            "Pixabay API key", "Pexels API key",
+            "<h3>AI API keys</h3>", "Gemini", "Groq",
+            "<h3>Image bank API keys</h3>", "Pixabay", "Pexels",
         ])
-        self.assertTrue(dialog.provider_buttons.exclusive)
-        self.assertEqual(len(dialog.provider_buttons.buttons), 2)
-        for field in (dialog.api_key_input, dialog.pixabay_api_key_input, dialog.pexels_api_key_input):
+        for field in dialog.inputs.values():
             field.setEchoMode.assert_called_once_with("password")
         for provider in (ImageProvider.PEXELS, ImageProvider.PIXABAY):
-            dialog.set_image_provider(provider)
+            dialog.set_provider(provider)
             self.assertEqual(dialog.get_image_provider(), provider)
-            self.assertEqual(sum(button.isChecked() for button in dialog.provider_buttons.buttons), 1)
+            self.assertEqual(sum(dialog.radios[p].isChecked() for p in ImageProvider), 1)
         for statuses in ((True, False, None), (None, True, False), (False, None, True)):
-            dialog.set_key_status(*statuses)
-            for field, status in zip((dialog.api_key_input, dialog.pixabay_api_key_input, dialog.pexels_api_key_input), statuses):
+            keys = (CredentialType.GEMINI, CredentialType.PIXABAY, CredentialType.PEXELS)
+            dialog.set_key_status(dict(zip(keys, statuses)))
+            for key, status in zip(keys, statuses):
+                field = dialog.inputs[key]
                 placeholder = field.setPlaceholderText.call_args.args[0]
                 self.assertEqual(placeholder, "Could not read credential store" if status is None else "Saved – leave blank to keep current key" if status else "No key saved")
-        dialog.pixabay_api_key_input.text.return_value = " new-pixabay "
-        dialog.pexels_api_key_input.text.return_value = "  "
-        self.assertEqual(dialog.get_pixabay_api_key(), "new-pixabay")
-        self.assertEqual(dialog.get_pexels_api_key(), "")
+        dialog.inputs[CredentialType.PIXABAY].text.return_value = " new-pixabay "
+        dialog.inputs[CredentialType.PEXELS].text.return_value = "  "
+        self.assertEqual(dialog.get_api_keys(), {CredentialType.PIXABAY: "new-pixabay"})
 
     def panel_and_dialog(self, accepted=True):
         panel = Mock()
@@ -220,9 +219,7 @@ class ImageProviderDialogTests(unittest.TestCase):
         panel.credential_controller.get_image_provider.return_value = ImageProvider.PEXELS
         dialog = Mock()
         dialog.exec.return_value = DialogBase.DialogCode.Accepted if accepted else DialogBase.DialogCode.Rejected
-        dialog.get_api_key.return_value = ""
-        dialog.get_pixabay_api_key.return_value = ""
-        dialog.get_pexels_api_key.return_value = ""
+        dialog.get_api_keys.return_value = {}
         dialog.get_image_provider.return_value = ImageProvider.PIXABAY
         return panel, dialog
 
@@ -232,13 +229,15 @@ class ImageProviderDialogTests(unittest.TestCase):
 
     def test_cancel_saves_neither_keys_nor_provider(self):
         panel, dialog = self.panel_and_dialog(accepted=False)
-        dialog.get_pixabay_api_key.return_value = "unsaved-key"
+        dialog.get_api_keys.return_value = {CredentialType.PIXABAY: "unsaved-key"}
         self.handle(panel, dialog)
         panel.credential_controller.on_save_clicked.assert_not_called()
         panel.credential_controller.save_image_provider.assert_not_called()
         panel._load_models.assert_not_called()
-        dialog.set_key_status.assert_called_once_with(False, False, True)
-        dialog.set_image_provider.assert_called_once_with(ImageProvider.PEXELS)
+        dialog.set_key_status.assert_called_once_with({
+            key: key == CredentialType.PEXELS for key in CredentialType
+        })
+        dialog.set_provider.assert_any_call(ImageProvider.PEXELS)
 
     def test_selection_only_save_preserves_all_keys(self):
         panel, dialog = self.panel_and_dialog()
@@ -249,9 +248,10 @@ class ImageProviderDialogTests(unittest.TestCase):
 
     def test_each_nonempty_key_saved_independently_and_errors_collected(self):
         panel, dialog = self.panel_and_dialog()
-        dialog.get_api_key.return_value = "gemini"
-        dialog.get_pixabay_api_key.return_value = "pixabay"
-        dialog.get_pexels_api_key.return_value = "pexels"
+        dialog.get_api_keys.return_value = {
+            CredentialType.GEMINI: "gemini", CredentialType.PIXABAY: "pixabay",
+            CredentialType.PEXELS: "pexels",
+        }
         panel.credential_controller.on_save_clicked.side_effect = [None, CredentialStoreError("Could not save Pixabay key."), None]
         panel.credential_controller.save_image_provider.side_effect = SettingsError("The selected image provider could not be saved. Please try again.")
         self.handle(panel, dialog)
@@ -265,9 +265,12 @@ class ImageProviderDialogTests(unittest.TestCase):
 
     def test_unreadable_credential_status_is_independent(self):
         panel, dialog = self.panel_and_dialog()
-        panel.credential_controller.has_api_key.side_effect = [True, CredentialStoreError("Unreadable"), True]
+        panel.credential_controller.has_api_key.side_effect = [True, False, True, CredentialStoreError("Unreadable")]
         self.handle(panel, dialog)
-        dialog.set_key_status.assert_called_once_with(True, None, True)
+        dialog.set_key_status.assert_called_once_with({
+            CredentialType.GEMINI: True, CredentialType.GROQ: False,
+            CredentialType.PEXELS: True, CredentialType.PIXABAY: None,
+        })
         panel.credential_controller.get_image_provider.assert_called_once_with(None, True)
 
     def test_config_read_error_shows_safe_feedback_and_default(self):
@@ -276,7 +279,7 @@ class ImageProviderDialogTests(unittest.TestCase):
         self.handle(panel, dialog)
         panel.error_label.setText.assert_called_once_with("Could not read the selected image provider. Please try again.")
         panel.error_label.setVisible.assert_called_once_with(True)
-        dialog.set_image_provider.assert_called_once_with(ImageProvider.PEXELS)
+        dialog.set_provider.assert_any_call(ImageProvider.PEXELS)
 
     def test_save_error_is_visible_after_model_reload(self):
         panel = Mock()

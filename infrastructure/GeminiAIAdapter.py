@@ -24,6 +24,12 @@ T = TypeVar("T", bound=BaseModel)
 
 class GeminiPromptAdapter:
     BASE_URL = "https://generativelanguage.googleapis.com/v1beta"
+    # generateContent alone does not establish JSON schema support.
+    STRUCTURED_MODELS = frozenset({
+        "models/gemini-3.1-flash-lite",
+        "models/gemini-3.5-flash-lite",
+        "models/gemini-3.8-flash",
+    })
 
     def __init__(self, credential_repository: CredentialRepository):
         self._credential_repository = credential_repository
@@ -133,8 +139,9 @@ class GeminiPromptAdapter:
                 data = self._send_request(request_url)
 
                 for model in data.get("models", []):
-                    if "generateContent" in model.get(
-                        "supportedGenerationMethods", []
+                    if (
+                        model["name"] in self.STRUCTURED_MODELS
+                        and "generateContent" in model.get("supportedGenerationMethods", [])
                     ):
                         models.append(
                             AIModel(

@@ -2,13 +2,21 @@
 
 ## Current Phase
 
-- Complete — Feature 04: Language support.
+- Complete — Feature 06 implementation and automated verification; live Anki smoke check outstanding.
 
 ## Current Goal
 
-- Completed `context/feature-specs/04-language-support.md`: selectable source language, English translations, and restored language preference.
+- Implemented `context/feature-specs/06-groq-support.md` using the saved AI provider for model discovery and generation, preserving language, credentials, Gemini, and image behavior.
 
 ## Completed
+
+- [x] Updated README.md with installation, provider setup, a sample typing card, troubleshooting, privacy and Windows build instructions.
+
+- [x] Limit Gemini discovery to listed Gemini 3.1 Flash-Lite, 3.5 Flash-Lite and 3.8 Flash models supporting `generateContent`. Added pagination, filtering and empty-list checks.
+
+- [x] Identify Groq discovery and generation requests with the add-on User-Agent. Limit HTTP 403 diagnostics to fixed categories and recognized codes when debug logging is enabled.
+
+- [x] Build both groups from provider enums, save nonblank keys by credential type, and resolve Gemini and Groq preferences from mapped statuses.
 
 - [x] Read the project context and Feature 01 specification; inspected the image retrieval and generation flow.
 - [x] Documented existing interface differences in `run_ai()` and `add_card()`; no runtime changes to those contracts.
@@ -37,14 +45,27 @@
 - [x] Verify language support and existing regressions; synchronize context documentation.
 - [x] Add seven Feature 04 acceptance tests covering all languages, exact prompt substitutions, English image queries, settings preservation/restart, control states, unchanged selection after generation, and safe settings failures.
 
+- [x] Add distinct AI credential types and provider settings with defaults, safe errors, readback verification, and preservation of unrelated configuration.
+- [x] Wire provider settings through the credential controller and factory.
+- [x] Add two masked, status-aware AI fields with an exclusive radio group independent of image selection; connect Save and Cancel.
+- [x] Verify Feature 05 acceptance criteria and regressions; synchronize context documentation.
+- [x] Verify all 11 Feature 05 checks, including saving Groq and reopening the dialog without changing Gemini or old ChatGPT credentials.
+
+- [x] Feature 06: Add provider routing using Feature 05 preferences/defaults, selected credentials, safe errors, and no provider fallback.
+- [x] Feature 06: Add Groq compatible model discovery and structured vocabulary generation validated against `VocabCard`.
+- [x] Feature 06: Wire the factory and refresh model selection; distinguish neither-key welcome from selected-key errors.
+- [x] Feature 06: Verify acceptance criteria and regressions with controlled fakes, and synchronize context documentation.
+
 ## In Progress
 
 - None.
 
 ## Next Up
 
+- Manual Feature 06 smoke check inside Anki with live Groq/Gemini keys: switch providers and confirm model refresh, generate with each provider and a selected source language, reopen/restart, and verify persisted selection and image behavior. Automated checks do not establish live service availability or linguistic quality.
+- Manual Feature 05 smoke check inside Anki with Windows Credential Manager: save all AI keys, change the selection without re-entering keys, reopen/restart, confirm per-field status and independent image selection, and verify Cancel. Automated checks use controlled Qt/configuration/keyring fakes; no live credential-store or Anki writes were performed.
 - Optional manual Feature 04 check inside Anki: select a language, generate a card, restart Anki, and confirm the language and generated content. Automated checks use controlled Qt/configuration/provider fakes rather than live Anki or AI calls.
-- Existing regression failures outside Feature 04: image credential-error classification (`test_other_image_providers`) and API key dialog label expectations (`test_dialog_fields_order_masks_exclusivity_and_status`).
+- Existing regression failure outside Feature 06: image credential-error classification (`test_other_image_providers`). Image retrieval is outside Feature 06 scope and remains unchanged.
 - Optional manual smoke check inside Anki: Save both image keys, change the provider without re-entering keys, reopen the dialog, restart Anki, and verify selection/status restoration and Cancel.
 - Optional manual Feature 03 check inside Anki with live Pixabay/Pexels credentials, restart, and offline media display.
 
@@ -53,6 +74,10 @@
 - None.
 
 ## Architecture Decisions
+
+- Feature 05 uses enum-driven fields for Gemini and Groq, followed by Pixabay and Pexels. Keep legacy Gemini access and leave unsupported credential accounts untouched.
+- A single known stored AI key selects its provider by default. Otherwise Gemini is the default. Unknown credential status does not count as a stored key. A valid saved preference always wins. Feature 06 uses this selection for both model discovery and generation without fallback.
+- Feature 06 routes through `ProviderAIService`, rejects stale models until successful discovery for the selected provider, and uses `NoAIKeysError` only when both keys are known absent. Groq intersects its live list with documented strict structured-output text models, derives the request schema from `VocabCard`, and validates responses locally. No protected files or dependencies changed.
 
 - Feature 04 stores `source_language` in Anki add-on configuration when the selection changes, preserving unrelated entries. Missing or unsupported saved values default to Spanish. Settings failures use safe inline feedback; an unreadable preference uses Spanish for the current panel. No language detection or linguistic validation is added.
 
@@ -63,6 +88,17 @@
 - The persistent cache stores only search parameters, the first download URL or an empty result, and the original timestamp. Its expiration never changes Anki media.
 
 ## Session Notes
+
+- Gemini filtering (2026-12-30). 78 of 79 tests passed, including mocked Gemini discovery and generation. Only the previously documented image credential failure in `test_other_image_providers` remains. Live Gemini access and generation inside Anki are unverified.
+
+- Groq HTTP 403 follow-up (2026-12-30). All 15 Groq tests passed with simulated HTTP, including request identification, diagnostic redaction, and failed response reads. Full discovery passed 76 of 77 tests with only the previously documented image credential error failure. Live confirmation of the reported 403 is outstanding. Enable DEBUG for the add-on's `infrastructure.GroqAIAdapter` logger to inspect the operation, content type category, and recognized error code if the denial persists.
+
+- Feature 06 verification (2026-12-30): all 13 new acceptance tests passed. Coverage includes the saved/default/unknown-key matrix, restart, missing-key and welcome states, safe HTTP/connection/credential/configuration errors, compatible-model filtering, refresh and stale-model rejection, no provider fallback, schema validation before card writes, Finnish prompt preservation, English image queries, and both real adapters with mocked HTTP. Updated the Feature 05 factory assertion for provider routing. No live requests, credential-store writes, or Anki writes were performed.
+- Final Feature 06 regression run: `.venv/Scripts/python.exe -B -m unittest discover -s tests -q` passed 74 of 75 tests. The only failure is the previously documented `test_other_image_providers` credential-store subcase; image code was not changed. `git diff --check` passed.
+- Feature 05 verification (2026-12-30) passed all 24 provider settings tests. Full discovery passed 61 of 62 tests. The existing `test_other_image_providers` credential-store subcase still returns generic image feedback. Tests used simulated Qt, configuration and keyring services.
+- Feature 05 preserves the existing Gemini account and legacy lookups, both image keys and image preference, source language, and unrelated configuration. Selection-only saves submit no keys. Each key and both preferences are saved independently, with collected safe failures still visible after model loading, including setup mode. No protected files or dependencies were changed.
+
+- Feature 05 settings unit: all four automated checks passed, covering the full Gemini and Groq key-status default matrix, saved precedence/restart, safe configuration failures and readback verification, independent credential accounts, and legacy Gemini access. The existing credential adapter is unchanged.
 
 - Feature 04 verification: `.venv/Scripts/python.exe -B -m unittest discover -s tests -p test_language_support.py -v` passed all seven tests. Full discovery ran 51 tests: 49 passed, including every language-support test; the two existing failures listed above remain. Both were reproduced using the original `HEAD` card-service method in memory, without changing workspace files. `git diff --check` passed.
 - Preserved pre-existing user edits to the word-field label and AI credential error text. No protected files were modified, no dependencies were added, and no live service or collection writes were performed.

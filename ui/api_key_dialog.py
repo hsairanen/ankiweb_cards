@@ -9,9 +9,12 @@ from aqt.qt import (
     QRadioButton,
     QButtonGroup,
 )
-from ..application.dto.ImageProvider import ImageProvider
 
-# This class represents a dialog window that prompts the user to enter API keys.
+from ..application.credentials.CredentialType import CredentialType
+from ..application.dto.ImageProvider import ImageProvider
+from ..application.dto.AIProvider import AIProvider
+
+
 class ApiKeyDialog(QDialog):
     def __init__(self, parent: QWidget | None = None) -> None:
         super().__init__(parent)
@@ -19,30 +22,12 @@ class ApiKeyDialog(QDialog):
         self.setWindowTitle("API Keys")
         self.setMinimumWidth(400)
 
+        self.inputs: dict[CredentialType, QLineEdit] = {}
+        self.radios: dict[AIProvider | ImageProvider, QRadioButton] = {}
+
         layout = QVBoxLayout(self)
-
-        # Label
-        layout.addWidget(QLabel("<h3>AI API Keys</h3>"))
-        layout.addWidget(QLabel("Google Gemini"))
-
-        # API key input
-        self.api_key_input = QLineEdit()
-        
-        # Hide the API key characters
-        self.api_key_input.setEchoMode(QLineEdit.EchoMode.Password)
-
-        layout.addWidget(self.api_key_input)
-
-        layout.addWidget(QLabel("<h3>Image bank API keys</h3>"))
-        self.provider_buttons = QButtonGroup(self)
-        self.provider_buttons.setExclusive(True)
-        self.pixabay_radio, self.pixabay_api_key_input = self._add_image_provider(
-            layout, "Pixabay"
-        )
-        self.pexels_radio, self.pexels_api_key_input = self._add_image_provider(
-            layout, "Pexels"
-        )
-        self.pixabay_radio.setChecked(True)
+        self._add_provider_group(layout, "AI API keys", AIProvider)
+        self._add_provider_group(layout, "Image bank API keys", ImageProvider)
 
         buttons = QDialogButtonBox(
             QDialogButtonBox.StandardButton.Save
@@ -54,16 +39,33 @@ class ApiKeyDialog(QDialog):
 
         layout.addWidget(buttons)
 
-    def _add_image_provider(
-        self, layout: QVBoxLayout, label: str
+    def _add_provider_group(
+        self,
+        layout: QVBoxLayout,
+        heading: str,
+        providers: type[AIProvider] | type[ImageProvider],
+    ) -> None:
+        layout.addWidget(QLabel(f"<h3>{heading}</h3>"))
+        group = QButtonGroup(self)
+        group.setExclusive(True)
+
+        for index, provider in enumerate(providers):
+            radio, field = self._add_provider(layout, provider.value.capitalize(), group)
+            self.radios[provider] = radio
+            self.inputs[CredentialType(provider.value)] = field
+            if index == 0:
+                radio.setChecked(True)
+
+    def _add_provider(
+        self, layout: QVBoxLayout, label: str, group: QButtonGroup
     ) -> tuple[QRadioButton, QLineEdit]:
         field_layout = QVBoxLayout()
         field_layout.setSpacing(4)
         field_layout.addWidget(QLabel(label))
         row = QHBoxLayout()
         radio = QRadioButton()
-        radio.setAccessibleName(f"Use {label.removesuffix(' API key')}")
-        self.provider_buttons.addButton(radio)
+        radio.setAccessibleName(f"Use {label}")
+        group.addButton(radio)
         field = QLineEdit()
         field.setEchoMode(QLineEdit.EchoMode.Password)
         row.addWidget(radio)
@@ -73,11 +75,10 @@ class ApiKeyDialog(QDialog):
         return radio, field
 
     def set_key_status(
-        self, gemini: bool | None, pixabay: bool | None, pexels: bool | None
+        self, statuses: dict[CredentialType, bool | None],
     ) -> None:
-        for field, saved in ((self.api_key_input, gemini),
-                             (self.pixabay_api_key_input, pixabay),
-                             (self.pexels_api_key_input, pexels)):
+        for credential_type, field in self.inputs.items():
+            saved = statuses.get(credential_type)
             if saved is None:
                 field.setPlaceholderText("Could not read credential store")
             elif saved:
@@ -85,22 +86,18 @@ class ApiKeyDialog(QDialog):
             else:
                 field.setPlaceholderText("No key saved")
 
-    def get_api_key(self) -> str:
-        return self.api_key_input.text().strip()
+    def get_api_keys(self) -> dict[CredentialType, str]:
+        return {
+            credential_type: key
+            for credential_type, field in self.inputs.items()
+            if (key := field.text().strip())
+        }
 
-    def get_pixabay_api_key(self) -> str:
-        return self.pixabay_api_key_input.text().strip()
+    def set_provider(self, provider: AIProvider | ImageProvider) -> None:
+        self.radios[provider].setChecked(True)
 
-    def get_pexels_api_key(self) -> str:
-        return self.pexels_api_key_input.text().strip()
-
-    def set_image_provider(self, provider: ImageProvider) -> None:
-        if provider == ImageProvider.PEXELS:
-            self.pexels_radio.setChecked(True)
-        else:
-            self.pixabay_radio.setChecked(True)
+    def get_ai_provider(self) -> AIProvider:
+        return next(provider for provider in AIProvider if self.radios[provider].isChecked())
 
     def get_image_provider(self) -> ImageProvider:
-        if self.pexels_radio.isChecked():
-            return ImageProvider.PEXELS
-        return ImageProvider.PIXABAY
+        return next(provider for provider in ImageProvider if self.radios[provider].isChecked())
